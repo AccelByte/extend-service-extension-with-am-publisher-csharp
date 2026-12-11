@@ -21,9 +21,10 @@ namespace AccelByte.Extend.ServiceExtension.Server
     {
         public static int Main(string[] args)
         {
-            // OTEL_SERVICE_NAME as-is, so every language reports the same name for the same app.
-            // The Extend platform sets it to the app name.
-            string appServiceName = Telemetry.ServiceName;
+            // Not Telemetry.ServiceName: the metrics label keeps the value it had before the
+            // observability standard, so existing dashboards still match it.
+            string appServiceName = AppSettingConfigRepository.AppServiceName(
+                Environment.GetEnvironmentVariable("OTEL_SERVICE_NAME"));
 
             Metrics.DefaultRegistry.SetStaticLabels(new Dictionary<string, string>()
             {
