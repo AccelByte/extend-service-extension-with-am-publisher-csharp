@@ -78,7 +78,7 @@ RUN chmod +x proto.sh && \
 # ----------------------------------------
 # Stage 2: gRPC Gateway Builder
 # ----------------------------------------
-FROM --platform=$BUILDPLATFORM golang:1.25 AS grpc-gateway-builder
+FROM --platform=$BUILDPLATFORM golang:1.26 AS grpc-gateway-builder
 
 # The golang image sets GOTOOLCHAIN=local, which fails the build when gateway/go.mod needs a
 # newer Go than the image has (a dependency update can raise it). auto downloads that Go.

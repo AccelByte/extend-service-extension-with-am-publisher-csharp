@@ -10,11 +10,14 @@ using Microsoft.Extensions.Logging;
 using Grpc.Core;
 using AccelByte.Sdk.Api;
 using AccelByte.Extend.ServiceExtension.Server.Model;
+using AccelByte.Extend.ServiceExtension.Server.Observability;
 
 namespace AccelByte.Extend.ServiceExtension.Server.Services
 {
     public class MyService : Service.ServiceBase
     {
+        public const string PlayerJoinedTopic = "PlayerJoined";
+
         private readonly ILogger<MyService> _Logger;
 
         private readonly IAccelByteServiceProvider _ABProvider;
@@ -40,12 +43,25 @@ namespace AccelByte.Extend.ServiceExtension.Server.Services
                 Timestamp = DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss.fffK") //RFC3339
             };
 
-            await _Publisher.PublishMessageAsync("PlayerJoined", eventData, new()
-            {
-                { "PlayerId", request.PlayerId }
-            });
+            // The metadata carries this request's trace context, so a consumer can link its handling
+            // of the message back to this request.
+            var metadata = Obs.InjectCarrier();
+            metadata["PlayerId"] = request.PlayerId;
 
-            return await Task.FromResult(new JoinResponse());
+            try
+            {
+                await _Publisher.PublishMessageAsync(PlayerJoinedTopic, eventData, metadata);
+            }
+            catch (Exception)
+            {
+                // Rethrown unchanged, so the caller gets what it always got (Internal, with the
+                // publisher's message). ExceptionHandlingInterceptor reports it, once; the topic tag
+                // tells which publish failed.
+                Obs.CurrentSpan()?.SetTag(Telemetry.MessagingDestinationName, PlayerJoinedTopic);
+                throw;
+            }
+
+            return new JoinResponse();
         }
 
         public override async Task<CheckResponse> Check(CheckRequest request, ServerCallContext context)

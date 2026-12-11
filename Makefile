@@ -6,6 +6,9 @@ SHELL := /bin/bash
 
 PROJECT_NAME := $(shell basename "$$(pwd)")
 DOTNET_IMAGE := mcr.microsoft.com/dotnet/sdk:8.0-jammy
+# The .NET runtime keeps named-mutex files under the home directory /etc/passwd gives the
+# user, not $HOME, unless XDG_RUNTIME_DIR is set. The image has no passwd entry for the
+# host uid the containers run as, so every dotnet run sets XDG_RUNTIME_DIR.
 GOLANG_IMAGE := golang:1.25
 PROTOC_IMAGE := proto-builder
 
@@ -38,6 +41,7 @@ ifneq ($(IS_INSIDE_DEVCONTAINER),true)
 	docker run -t --rm -u $$(id -u):$$(id -g) \
 		-e HOME="/tmp/build-cache/dotnet/cache" \
 		-e DOTNET_CLI_HOME="/tmp/build-cache/dotnet/cache" \
+		-e XDG_RUNTIME_DIR=/tmp \
 		-e DOTNET_SKIP_WORKLOAD_INTEGRITY_CHECK=1 \
 		-v $$(pwd):/data \
 		-v $(BUILD_CACHE_VOLUME):/tmp/build-cache \
@@ -57,6 +61,7 @@ ifneq ($(IS_INSIDE_DEVCONTAINER),true)
 	docker run -t --rm -u $$(id -u):$$(id -g) \
 			-e GOCACHE=/tmp/build-cache/go/cache \
 			-e GOMODCACHE=/tmp/build-cache/go/modcache \
+			-e GOTOOLCHAIN=auto \
 			-v $(BUILD_CACHE_VOLUME):/tmp/build-cache \
 			-v $$(pwd):/data \
 			-w /data/gateway \
@@ -71,6 +76,7 @@ ifneq ($(IS_INSIDE_DEVCONTAINER),true)
 	docker run --rm -it -u $$(id -u):$$(id -g) \
 		-e HOME="/tmp/build-cache/dotnet/cache" \
 		-e DOTNET_CLI_HOME="/tmp/build-cache/dotnet/cache" \
+		-e XDG_RUNTIME_DIR=/tmp \
 		-e DOTNET_SKIP_WORKLOAD_INTEGRITY_CHECK=1 \
 		--env-file .env \
 		-v $(BUILD_CACHE_VOLUME):/tmp/build-cache \
@@ -89,6 +95,7 @@ ifneq ($(IS_INSIDE_DEVCONTAINER),true)
 	docker run -it --rm -u $$(id -u):$$(id -g) \
 			-e GOCACHE=/tmp/build-cache/go/cache \
 			-e GOMODCACHE=/tmp/build-cache/go/modcache \
+			-e GOTOOLCHAIN=auto \
 			--env-file .env \
 			-v $(BUILD_CACHE_VOLUME):/tmp/build-cache \
 			-v $$(pwd):/data \

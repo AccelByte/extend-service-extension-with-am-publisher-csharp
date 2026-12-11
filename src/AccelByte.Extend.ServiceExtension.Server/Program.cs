@@ -4,7 +4,6 @@
 
 using System;
 using System.Collections.Generic;
-using System.Reflection;
 
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -12,12 +11,8 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Configuration;
 
-using OpenTelemetry.Resources;
-using OpenTelemetry.Trace;
-using OpenTelemetry.Metrics;
-using OpenTelemetry.Extensions.Propagators;
-
 using Prometheus;
+using AccelByte.Extend.ServiceExtension.Server.Observability;
 using AccelByte.Extend.ServiceExtension.Server.Services;
 
 namespace AccelByte.Extend.ServiceExtension.Server
@@ -26,13 +21,9 @@ namespace AccelByte.Extend.ServiceExtension.Server
     {
         public static int Main(string[] args)
         {
-            OpenTelemetry.Sdk.SetDefaultTextMapPropagator(new B3Propagator());
-
-            string? appServiceName = Environment.GetEnvironmentVariable("OTEL_SERVICE_NAME");
-            if (appServiceName == null)
-                appServiceName = "extend-app-service-extension-with-am-publisher";
-            else
-                appServiceName = $"extend-app-seam-{appServiceName.Trim().ToLower()}";
+            // OTEL_SERVICE_NAME as-is, so every language reports the same name for the same app.
+            // The Extend platform sets it to the app name.
+            string appServiceName = Telemetry.ServiceName;
 
             Metrics.DefaultRegistry.SetStaticLabels(new Dictionary<string, string>()
             {
@@ -46,9 +37,10 @@ namespace AccelByte.Extend.ServiceExtension.Server
                 opt.AllowAlternateSchemes = true;
             });
 
-            string? appResourceName = Environment.GetEnvironmentVariable("APP_RESOURCE_NAME");
-            if (appResourceName == null)
-                appResourceName = "SERVICEEXTENSIONEXTENDAPP";
+            // JSON logs with trace_id and span_id. LOG_LEVEL applies to the app's own logs.
+            builder.Logging.AddExtendLogging(
+                Environment.GetEnvironmentVariable("LOG_FORMAT"),
+                Environment.GetEnvironmentVariable("LOG_LEVEL"));
 
             bool enableAuthorization = builder.Configuration.GetValue<bool>("EnableAuthorization");
             string? strEnableAuth = Environment.GetEnvironmentVariable("PLUGIN_GRPC_SERVER_AUTH_ENABLED");
@@ -57,24 +49,14 @@ namespace AccelByte.Extend.ServiceExtension.Server
 
             builder.Services
                 .AddSingleton<IAccelByteServiceProvider, DefaultAccelByteServiceProvider>()
-                .AddSingleton<IAsyncMessagingPublisher, AsyncMessagingPublisher>()
-                .AddOpenTelemetry()
-                .WithTracing((traceConfig) =>
-                {
-                    var asVersion = Assembly.GetEntryAssembly()!.GetName().Version;
-                    string version = "0.0.0";
-                    if (asVersion != null)
-                        version = asVersion.ToString();
+                .AddSingleton<IAsyncMessagingPublisher, AsyncMessagingPublisher>();
 
-                    traceConfig
-                        .AddSource(appResourceName)
-                        .SetResourceBuilder(ResourceBuilder.CreateDefault()
-                            .AddService(appServiceName, null, version)
-                            .AddTelemetrySdk())
-                        .AddZipkinExporter()
-                        .AddHttpClientInstrumentation()
-                        .AddAspNetCoreInstrumentation();
-                });
+            // Tracing stays disabled until OTEL_EXPORTER_OTLP_ENDPOINT is set; the app starts
+            // normally either way.
+            builder.Services.AddExtendObservability(
+                version: EnvOrDefault("APP_VERSION", "dev"),
+                appType: Telemetry.AppTypeServiceExtension,
+                agsNamespace: EnvOrDefault("AB_NAMESPACE", "accelbyte"));
 
             // Additional configuration is required to successfully run gRPC on macOS.
             // For instructions on how to configure Kestrel and gRPC clients on macOS, visit https://go.microsoft.com/fwlink/?linkid=2099682
@@ -100,6 +82,12 @@ namespace AccelByte.Extend.ServiceExtension.Server
             app.MapMetrics();
             app.Run();
             return 0;
+        }
+
+        private static string EnvOrDefault(string name, string fallback)
+        {
+            string? value = Environment.GetEnvironmentVariable(name);
+            return string.IsNullOrWhiteSpace(value) ? fallback : value.Trim();
         }
     }
 }

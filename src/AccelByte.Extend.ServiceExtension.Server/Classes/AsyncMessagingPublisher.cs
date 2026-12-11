@@ -11,6 +11,8 @@ using System.Collections.Generic;
 using System.Text.Json;
 using System.Threading.Tasks;
 
+using AccelByte.Extend.ServiceExtension.Server.Observability;
+
 namespace AccelByte.Extend.ServiceExtension.Server
 {
     public class AsyncMessagingPublisher : IAsyncMessagingPublisher
@@ -52,8 +54,14 @@ namespace AccelByte.Extend.ServiceExtension.Server
                 await _Client.PublishMessageAsync(message);
             else
             {
-                _Logger.LogInformation($"Publishing disabled - message would be published: {messageBody}");
-                await Task.CompletedTask;
+                // The body is not logged: it is message content, which may hold player data.
+                using (_Logger.BeginScope(new Dictionary<string, object?>
+                {
+                    [Telemetry.MessagingDestinationName] = topic,
+                }))
+                {
+                    _Logger.LogInformation("publishing disabled, message not published");
+                }
             }
         }
     }
